@@ -1,6 +1,7 @@
 module Test.Text.Smiles.Writer
 
 import Chem
+import Chem.Parity
 
 import Data.Graph.Indexed.Util as GU
 import Data.Graph.Indexed.Query.DFS
@@ -91,24 +92,24 @@ sameGraphAfterRoundtrip s = do
 --     pretty : Fin k -> String
 --     pretty x = "\{show x}: \{lab g x} Neighbours \{}"
 
-printTree' : Interpolation SmilesAtom => IGraph k e SmilesAtom -> Tree (Fin k) -> IO ()
-printTree' g = putStrLn . drawTree . map pretty
-  where
-    pretty : Fin k -> String
-    pretty x =
-      let a = lab g x
-        in case a of
-             SubsetAtom elem arom =>
-               "\{show x}: \{a}"
-
-             Bracket atom =>
-               "\{show x}: \{a}  chiral=\{show atom.chirality.chirality}  neighbours=\{show atom.chirality.neighbours}"
-
-printSmilesIdxTree : String -> IO ()
-printSmilesIdxTree s =
-  case readSmiles' s of
-       Left e        => putStrLn "An error occured"
-       Right (G _ g) => traverse_ (printTree' g) $ dff' g
+-- printTree' : Interpolation SmilesAtom => IGraph k e SmilesAtom -> Tree (Fin k) -> IO ()
+-- printTree' g = putStrLn . drawTree . map pretty
+--   where
+--     pretty : Fin k -> String
+--     pretty x =
+--       let a = lab g x
+--         in case a of
+--              SubsetAtom elem arom =>
+--                "\{show x}: \{a}"
+--
+--              Bracket atom =>
+--                "\{show x}: \{a}  chiral=\{show atom.chirality.chirality}  neighbours=\{show atom.chirality.neighbours}"
+--
+-- printSmilesIdxTree : String -> IO ()
+-- printSmilesIdxTree s =
+--   case readSmiles' s of
+--        Left e        => putStrLn "An error occured"
+--        Right (G _ g) => traverse_ (printTree' g) $ dff' g
 
 --------------------------------------------------------------------------------
 --          Properties
@@ -192,9 +193,9 @@ countEffectiveSwaps = count (\(i,j) => (i /= j))
 parityTest : Ord a => List (Fin n, Fin n) -> Vect n a -> Bool
 parityTest swaps v =
   let v' = multipleSwaps swaps v
-      initial        = permutParity $ toList v
-      final          = permutParity $ toList v'
-      expectedChange = natToParity $ countEffectiveSwaps swaps
+      initial        = parity $ toList v
+      final          = parity $ toList v'
+      expectedChange = cast $ countEffectiveSwaps swaps
   in initial <+> expectedChange == final
 
 parityTestGen : Property
@@ -213,32 +214,32 @@ parityTestGen = property $ do
 --          debugging
 --------------------------------------------------------------------------------
 
-covering
-debugHelper : String -> IO ()
-debugHelper s =
-  case sameGraphAfterRoundtrip s of
-    Right True => pure ()
-    _ => do
-      -- putStrLn "FAIL at line \{show n}"
-      putStrLn s
-      putStrLn "roundtrip: \{smilesRoundtrip s}"
-      putStrLn "double roundtrip \{smilesRoundtrip $ smilesRoundtrip s}"
-      printSmilesIdxTree s
-      printSmilesIdxTree $ smilesRoundtrip s
-      printSmilesIdxTree $ smilesRoundtrip $ smilesRoundtrip s
-      pure ()
-
-covering
-miniDebugParityTest : IO ()
-miniDebugParityTest = debugHelper "N[C@H](O)C"
-
-covering
-debugZincFirstFail : IO ()
-debugZincFirstFail = do
-  zinc <- loadZinc
-  putStrLn "hello"
-  let indexed = zip [1 .. length zinc] zinc
-  for_ indexed $ \(n, s) => do debugHelper s
+-- covering
+-- debugHelper : String -> IO ()
+-- debugHelper s =
+--   case sameGraphAfterRoundtrip s of
+--     Right True => pure ()
+--     _ => do
+--       -- putStrLn "FAIL at line \{show n}"
+--       putStrLn s
+--       putStrLn "roundtrip: \{smilesRoundtrip s}"
+--       putStrLn "double roundtrip \{smilesRoundtrip $ smilesRoundtrip s}"
+--       printSmilesIdxTree s
+--       printSmilesIdxTree $ smilesRoundtrip s
+--       printSmilesIdxTree $ smilesRoundtrip $ smilesRoundtrip s
+--       pure ()
+--
+-- covering
+-- miniDebugParityTest : IO ()
+-- miniDebugParityTest = debugHelper "N[C@H](O)C"
+--
+-- covering
+-- debugZincFirstFail : IO ()
+-- debugZincFirstFail = do
+--   zinc <- loadZinc
+--   putStrLn "hello"
+--   let indexed = zip [1 .. length zinc] zinc
+--   for_ indexed $ \(n, s) => do debugHelper s
 
 --------------------------------------------------------------------------------
 --          props
