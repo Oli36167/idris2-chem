@@ -40,14 +40,17 @@ smilesTests =
   [ "CC"
   , "[Cu+2].[O-]S(=O)(=O)[O-]"
   , "C1C(C2C(C3C(C4C(C5C(C6C(C7C(C8C(C9C(C%10C(CC)C%10C)C9C)C8C)C7C)C6C)C5C)C4C)C3C)C2C)C1"
-  , "C12CC1C2"
   , "C[S@](=O)c1ccccc1"
+  , "CC.CC"
+  , "C12CC1C2"
+  , "C12CC2C1"
+  , "c1ccc(cc1)C(=O)O[C@@H]2C[NH+]3CCC2CC3"
   ]
 
 covering
 loadZinc : IO (List String)
 loadZinc = do
-  Right content <- readFile "../resources/zinc.txt"
+  Right content <- readFile "resources/zinc.txt"
     | Left err => do
         printLn err
         pure []
@@ -84,32 +87,20 @@ sameGraphAfterRoundtrip s = do
                 && (o1 == o2)
                 && (GU.size g1 == GU.size g2)
 
--- Helpfull to to visualize a smiles graph (e.g. in the repl> :exec "CC(CO)C")
+-- Helpfull to to visualize a smiles graph
+-- e.g. in the repl> :exec printSmilesIdxTree "CC(CO)C"
 -- TODO replace with printTree from app/src/Prog/Trees.idr
--- printTree' : Interpolation n => IGraph k e n -> Tree (Fin k) -> IO ()
--- printTree' g = putStrLn . drawTree. map pretty
---   where
---     pretty : Fin k -> String
---     pretty x = "\{show x}: \{lab g x} Neighbours \{}"
+printTree' : Interpolation n => IGraph k e n -> Tree (Fin k) -> IO ()
+printTree' g = putStrLn . drawTree. map pretty
+  where
+    pretty : Fin k -> String
+    pretty x = "\{show x}: \{lab g x}"
 
--- printTree' : Interpolation SmilesAtom => IGraph k e SmilesAtom -> Tree (Fin k) -> IO ()
--- printTree' g = putStrLn . drawTree . map pretty
---   where
---     pretty : Fin k -> String
---     pretty x =
---       let a = lab g x
---         in case a of
---              SubsetAtom elem arom =>
---                "\{show x}: \{a}"
---
---              Bracket atom =>
---                "\{show x}: \{a}  chiral=\{show atom.chirality.chirality}  neighbours=\{show atom.chirality.neighbours}"
---
--- printSmilesIdxTree : String -> IO ()
--- printSmilesIdxTree s =
---   case readSmiles' s of
---        Left e        => putStrLn "An error occured"
---        Right (G _ g) => traverse_ (printTree' g) $ dff' g
+printSmilesIdxTree : String -> IO ()
+printSmilesIdxTree s =
+  case readSmiles' s of
+       Left e        => putStrLn "An error occured"
+       Right (G _ g) => traverse_ (printTree' g) $ dff' g
 
 --------------------------------------------------------------------------------
 --          Properties
@@ -137,6 +128,7 @@ covering
 testRoundtripsMini : Property
 testRoundtripsMini = testRoundtrips smilesTests
 
+-- TODO This succeeds, when zinc.txt is not found.
 covering
 testRoundtripsZincIO : IO Property
 testRoundtripsZincIO = do
@@ -154,17 +146,18 @@ testRoundtripsGen = property $ do
                    failure
     Right True  => success
     Right False => do
-                   footnote "SMILES: \{s}"
+                   footnote """
+                            SMILES original:    \{s}
+                            Graph Original:  \{show g1}
+
+                            SMILES rountrip: \{smilesRoundtrip s}
+                            Graph roundtrip: \{show $ readSmiles' $ smilesRoundtrip s}
+                            """
                    failure
 
 --------------------------------------------------------------------------------
 --          parityTests
 --------------------------------------------------------------------------------
-
--- TODO: Add public export to `anyFin` in Hedgehog.Internal.Gen
-posFin : (n : Nat) -> (0 prf : IsSucc n) => Gen (Fin n)
-posFin Z impossible
-posFin (S k) = fin (linearFin k)
 
 parameters (n          : Nat)
            {auto 0 prf : IsSucc n}
@@ -173,7 +166,7 @@ parameters (n          : Nat)
   genVect = pure (map finToNat (range {len = n}))
 
   genSwap : Gen (Fin n, Fin n)
-  genSwap = MkPair <$> posFin n <*> posFin n
+  genSwap = MkPair <$> anyFin n <*> anyFin n
 
   genMultipleSwaps : (nSwaps : Nat) -> Gen (List (Fin n, Fin n))
   genMultipleSwaps nSwaps = Gen.list (linear nSwaps nSwaps) genSwap
@@ -209,37 +202,6 @@ parityTestGen = property $ do
     False => do
              footnote "Something went wrong"
              failure
-
---------------------------------------------------------------------------------
---          debugging
---------------------------------------------------------------------------------
-
--- covering
--- debugHelper : String -> IO ()
--- debugHelper s =
---   case sameGraphAfterRoundtrip s of
---     Right True => pure ()
---     _ => do
---       -- putStrLn "FAIL at line \{show n}"
---       putStrLn s
---       putStrLn "roundtrip: \{smilesRoundtrip s}"
---       putStrLn "double roundtrip \{smilesRoundtrip $ smilesRoundtrip s}"
---       printSmilesIdxTree s
---       printSmilesIdxTree $ smilesRoundtrip s
---       printSmilesIdxTree $ smilesRoundtrip $ smilesRoundtrip s
---       pure ()
---
--- covering
--- miniDebugParityTest : IO ()
--- miniDebugParityTest = debugHelper "N[C@H](O)C"
---
--- covering
--- debugZincFirstFail : IO ()
--- debugZincFirstFail = do
---   zinc <- loadZinc
---   putStrLn "hello"
---   let indexed = zip [1 .. length zinc] zinc
---   for_ indexed $ \(n, s) => do debugHelper s
 
 --------------------------------------------------------------------------------
 --          props

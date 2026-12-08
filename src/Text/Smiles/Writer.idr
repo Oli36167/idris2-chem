@@ -54,6 +54,7 @@ updateChirality xs ys atom =
 getChildrenFinK : {k : Nat} -> List (Tree (Fin k)) -> List (Fin k)
 getChildrenFinK = map value
 
+-- TODO write explicit test
 bondSymbol : Bool -> SmilesBond -> String
 bondSymbol bothArom (SB _ o) =
   if o == (if bothArom then Arom else Sngl)
@@ -64,6 +65,8 @@ export
 ringNr : {k : Nat} -> RingData k -> RingNr
 ringNr (RD _ (R nr _)) = nr
 
+-- TODO müssen diese k's immer unerased sein?
+-- -> recherchieren und überal anpassen
 renderBond : {k : Nat} -> Node k -> String
 renderBond (MkNode _ pE bothArom _) = maybe "" (bondSymbol bothArom) pE
 
@@ -156,7 +159,7 @@ parameters {k : Nat}
         parent    = maybe [] (pure . Bnd) p
         children' = map Bnd children
         rings'    = map Bnd $ map fst $ rings
-      in (parent ++ implicitH ++ children' ++ rings')
+      in (parent ++ implicitH ++ rings' ++ children')
 
   -- rings = neighbours - parent - children
   computeNodeContext :
@@ -206,6 +209,7 @@ parameters {k : Nat}
         initialNOrd    = stereoBonds g v
         -- TODO adapt to upstream changes
         currentNOrd    = currentNeighbourOrdering v p childrenAndRings
+        -- TODO Is this exactly what I should not do? e.g. changing the graph?
         nodeLabel      = updateChirality initialNOrd currentNOrd (lab g v)
 
     put (MkNodeState (Just v) openR') -- set current node as parent
