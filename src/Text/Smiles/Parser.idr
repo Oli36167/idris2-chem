@@ -1,8 +1,11 @@
 module Text.Smiles.Parser
 
 import Chem
+import Control.Monad.State
 import Data.Finite
+import Data.Graph.Indexed.Query.DFS
 import Data.SnocVect
+import Data.Tree
 import Derive.Prelude
 import Syntax.T1
 import Text.ILex
