@@ -69,28 +69,65 @@ Interpolation ChiralFlag where
 --------------------------------------------------------------------------------
 
 ------------------------------
--- AtomSymbol
+-- SciFiSym
 
-||| Ast    -> Asterisk
-||| RSharp -> R# (RGroupLabel)
+||| Query atom symbols as used in SciFinder
 public export
-data AtomSymbol = L | A | Q | Ast | LP | RSharp | El Elem
+data SciFiSym : Type where
+  ||| Regular isotope
+  El : Isotope -> SciFiSym
+
+  ||| Any halogen
+  X  : SciFiSym
+
+  ||| Any metal
+  M  : SciFiSym
+
+  ||| Any atom except H
+  A  : SciFiSym
+
+  ||| Any atom except C or H
+  Q  : SciFiSym
+
+  ||| Any carbon chain
+  Ak : SciFiSym
+
+  ||| Any cycle
+  Cy : SciFiSym
+
+  ||| Any carbocycle
+  Cb : SciFiSym
+
+  ||| Any heterocycle
+  Hy : SciFiSym
+
+%runElab derive "SciFiSym" [Show,Eq]
 
 export
-Interpolation AtomSymbol where
-  interpolate (El x) = symbol x
-  interpolate L      = "L"
-  interpolate A      = "A"
-  interpolate Q      = "Q"
-  interpolate Ast    = "*"
-  interpolate LP     = "LP"
-  interpolate RSharp = "R#"
-
-%runElab derive "AtomSymbol" [Show,Eq,Finite]
+Interpolation SciFiSym where
+  interpolate (El x) =
+    case x of
+      MkI H (Just 2) => "D"
+      MkI H (Just 3) => "T"
+      MkI e _        => symbol e
+  interpolate x      = show x
 
 public export %inline
-Cast Elem AtomSymbol where cast = El
+Cast Elem SciFiSym where cast = El . cast
 
+public export %inline
+Cast Isotope SciFiSym where cast = El
+
+public export %inline
+Cast AromElem SciFiSym where cast = cast . elem
+
+public export %inline
+Cast AromIsotope SciFiSym where cast = cast . cast {to = Isotope}
+
+export
+massAS : SciFiSym -> Maybe MassNr
+massAS (El i) = i.mass
+massAS _      = Nothing
 
 ------------------------------
 -- StereoParity
@@ -257,26 +294,35 @@ record AtomGroup where
 ||| which are `()` for freshly loaded `MolAtom`s but more specific after
 ||| atom type perception.
 public export
-0 MolAtom' : (h,t,c : Type) -> Type
-MolAtom' h t c = Atom Isotope Charge Coordinates Radical h t c (Maybe AtomGroup)
+0 MolAtom' : (a,h,t,c : Type) -> Type
+MolAtom' a h t c = Atom a Charge Coordinates Radical h t c (Maybe AtomGroup)
 
 ||| Regular atom loaded from a .mol file.
 |||
-||| Note: .mol files support additional atom symbols
-||| (for instance, for queries), but for real-world molecules,
-||| this is the type to use.
+||| See also `QAtom`
 public export
 0 MolAtom : Type
-MolAtom = MolAtom' () () ()
+MolAtom = MolAtom' Isotope () () ()
 
 ||| .mol-file atom with perceived atom type and computed
 ||| implicit hydrogen count
 public export
 0 MolAtomAT : Type
-MolAtomAT = MolAtom' HCount AtomType ()
+MolAtomAT = MolAtom' Isotope HCount AtomType ()
+
+||| Query atom loaded from a .mol file.
+public export
+0 QAtom : Type
+QAtom = MolAtom' SciFiSym () () ()
+
+||| Query atom loaded from a .mol file with perceived atom type and
+||| computed implicit hydrogen count
+public export
+0 QAtomAT : Type
+QAtomAT = MolAtom' SciFiSym HCount AtomType ()
 
 public export
-Cast Elem MolAtom where
+Cast Elem a => Cast Elem (MolAtom' a () () ()) where
   cast el = MkAtom (cast el) 0 [0,0,0] NoRadical () () () Nothing
 
 --------------------------------------------------------------------------------
@@ -374,41 +420,65 @@ data SGroupType = SUP | Other
 %runElab derive "SGroupType" [Show,Eq,Finite]
 
 public export
-0 MolGraph' : (h,t,c : Type) -> Type
-MolGraph' h t c = Graph MolBond (MolAtom' h t c)
+0 MolGraph' : (a,h,t,c : Type) -> Type
+MolGraph' a h t c = Graph MolBond (MolAtom' a h t c)
 
 public export
 0 MolGraph : Type
-MolGraph = MolGraph' () () ()
+MolGraph = MolGraph' Isotope () () ()
 
 ||| .mol-file graph with perceived atom types and computed
 ||| implicit hydrogen counts
 public export
 0 MolGraphAT : Type
-MolGraphAT = MolGraph' HCount AtomType ()
+MolGraphAT = MolGraph' Isotope HCount AtomType ()
 
 public export
-record Molfile' (h,t,c : Type) where
+0 QMolGraph : Type
+QMolGraph = MolGraph' SciFiSym () () ()
+
+public export
+0 QMolGraphAT : Type
+QMolGraphAT = MolGraph' SciFiSym HCount AtomType ()
+
+export %inline
+toQMolgraph : MolGraph' Isotope h t c -> MolGraph' SciFiSym h t c
+toQMolgraph = map {elem $= El}
+
+public export
+record Molfile' (a,h,t,c : Type) where
   constructor MkMolfile
   name    : MolLine
   info    : MolLine
   comment : MolLine
-  graph   : MolGraph' h t c
+  graph   : MolGraph' a h t c
   dat     : List StructureData
 
 %runElab derive "Molfile'" [Show,Eq]
 
 export %inline
-emptyMolFile : Molfile' h t c
+emptyMolFile : Molfile' a h t c
 emptyMolFile = MkMolfile "" "" "" (G 0 empty) []
 
 public export
 0 Molfile : Type
-Molfile = Molfile' () () ()
+Molfile = Molfile' Isotope () () ()
 
 public export
 0 MolfileAT : Type
-MolfileAT = Molfile' HCount AtomType ()
+MolfileAT = Molfile' Isotope HCount AtomType ()
+
+public export
+0 QMolfile : Type
+QMolfile = Molfile' SciFiSym () () ()
+
+public export
+0 QMolfileAT : Type
+QMolfileAT = Molfile' SciFiSym HCount AtomType ()
+
+export
+Cast (Molfile' Isotope h t c) (Molfile' SciFiSym h t c) where
+  cast = {graph $= toQMolgraph}
 
 --------------------------------------------------------------------------------
 --          Error
@@ -424,6 +494,7 @@ data MolErr : Type where
   MEntries    : MolErr
   MAbbr       : MolErr
   MNode       : Nat -> MolErr
+  MSym        : SciFiSym -> MolErr
 
 %runElab derive "MolErr" [Show,Eq]
 
@@ -438,3 +509,15 @@ Interpolation MolErr where
     MNode       x => "node: \{show x}"
     MEntries      => ".mol file: More than one entry"
     MAbbr         => "abbreviation"
+    MSym x        => "atom symbol: \{x}"
+
+export
+toMolAtom : MolAtom' SciFiSym h t c -> Either MolErr (MolAtom' Isotope h t c)
+toMolAtom x =
+  case x.elem of
+    El i => Right $ {elem := i} x
+    as   => Left (MSym as)
+
+export
+toMolfile : Molfile' SciFiSym h t c -> Either MolErr (Molfile' Isotope h t c)
+toMolfile m = (\g2 => {graph := g2} m) <$> traverseEither toMolAtom m.graph

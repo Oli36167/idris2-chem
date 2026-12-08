@@ -31,7 +31,7 @@ ctabTrans =
 
     -- V2000
     , E Coords2  $ spaced [bytes coordinatesV2 coordsV2]
-    , E Sym2     $ dfa $ valsN (fill 4 . (" "++) . dispIso) (setIso Chrg2) isos
+    , E Sym2     $ dfa $ valsN (fill 4 . (" "++) . interpolate) (setSym Chrg2) symbols
     , E Chrg2    $ dfa [step zeroes atomV2, line 2 (sdigits 5) chargeV2]
     , E Bnd2     $ dfa [line 0 (sdigits 6) bond]
     , E Prop2    $ dfa prop2
@@ -45,7 +45,7 @@ ctabTrans =
     -- Atoms V3000
     , E Atom3      $ dfa [step' mv30 Index3]
     , E Index3     $ spaced [bytes (plus digit) indexV3]
-    , E Sym3       $ spaced (vals dispIso (setIso Coords3) isos)
+    , E Sym3       $ spaced (vals interpolate (setSym Coords3) symbols)
     , E Coords3    $ spaced [bytes coordinatesV3 coordsV3]
     , E AAMap      $ dfa [step' (plus ' ' >> plus digit) Prop3]
     , E Prop3      $ spaced prop3
@@ -62,7 +62,7 @@ ctabTrans =
 ctabErr : Arr32 CSz (CSTCK q -> F1 q (BBErr MolErr))
 ctabErr = arr32 CSz (unexpected []) []
 
-ctabEOI : CST -> CSTCK q -> F1 q (Either (BBErr MolErr) (List Molfile))
+ctabEOI : CST -> CSTCK q -> F1 q (Either (BBErr MolErr) (List QMolfile))
 ctabEOI st sk =
   case st == H1 || st == CDone of
     False => case st == EndMol of
@@ -73,10 +73,14 @@ ctabEOI st sk =
 ||| A parser for CTab file formats. Can read V2000 and V3000 mol
 ||| and SD files. Suitable for streaming large amounts of data.
 public export
-ctab : P1 q (BBErr MolErr) (List Molfile)
+ctab : P1 q (BBErr MolErr) (List QMolfile)
 ctab = P H1 init ctabTrans snocChunk ctabErr ctabEOI
 
 parameters {auto has : Has (ParseError MolErr) es}
+
+  toMF : Origin -> String -> QMolfile -> ChemRes es Molfile
+  toMF o s m =
+    mapFst (\x => inject $ toParseError o s (B (Custom x) NoBounds)) (toMolfile m)
 
   ||| Reads a single `Molfile` entry from a string.
   |||
@@ -85,14 +89,29 @@ parameters {auto has : Has (ParseError MolErr) es}
   ||| Accepts strings that end with an option SD block
   ||| and optional SD delimiter (`"$$$$"`).
   export
-  readMolFrom : Origin -> String -> ChemRes es Molfile
-  readMolFrom o s =
+  readQMolFrom : Origin -> String -> ChemRes es QMolfile
+  readQMolFrom o s =
     case parseString ctab o s of
       Left x    => Left $ inject x
       Right []  => Right (MkMolfile "" "" "" (G 0 empty) [])
       Right [x] => Right x
       Right _   =>
         Left (inject $ toParseError o s (B (Custom MEntries) NoBounds))
+
+  ||| Convenience alias for `readMolFrom Virtual`.
+  export %inline
+  readQMol : String -> ChemRes es QMolfile
+  readQMol = readQMolFrom Virtual
+
+  ||| Reads a single `Molfile` entry from a string.
+  |||
+  ||| The entry can be either in V2000 or V3000 format or a mixture of both.
+  |||
+  ||| Accepts strings that end with an option SD block
+  ||| and optional SD delimiter (`"$$$$"`).
+  export %inline
+  readMolFrom : Origin -> String -> ChemRes es Molfile
+  readMolFrom o s = readQMolFrom o s >>= toMF o s
 
   ||| Convenience alias for `readMolFrom Virtual`.
   export %inline
@@ -103,38 +122,22 @@ parameters {auto has : Has (ParseError MolErr) es}
   |||
   ||| The entries can be either in V2000 or V3000 format or a mixture of both.
   export %inline
+  readQSDFFrom : Origin -> String -> ChemRes es (List QMolfile)
+  readQSDFFrom o = mapFst inject . parseString ctab o
+
+  ||| Convenience alias for `readSDFFrom Virtual`.
+  export %inline
+  readQSDF : String -> ChemRes es (List QMolfile)
+  readQSDF = readQSDFFrom Virtual
+
+  ||| Reads a list of SD entries from a string.
+  |||
+  ||| The entries can be either in V2000 or V3000 format or a mixture of both.
+  export %inline
   readSDFFrom : Origin -> String -> ChemRes es (List Molfile)
-  readSDFFrom o = mapFst inject . parseString ctab o
+  readSDFFrom o s = readQSDFFrom o s >>= traverse (toMF o s)
 
   ||| Convenience alias for `readSDFFrom Virtual`.
   export %inline
   readSDF : String -> ChemRes es (List Molfile)
   readSDF = readSDFFrom Virtual
-
-
-test : String -> IO ()
-test s =
-  case readMol {es = [ParseError MolErr]} s of
-    Left (Here x) => putStrLn (interpolate x)
-    Right (MkMolfile _ _ _  (G s _) _) => putStrLn "\{show s} atoms parsed"
-
-v3 : String
-v3 =
-  """
-
-
-
-  00000999 V3000
-  M  V30 BEGIN CTAB
-  M  V30 COUNTS 1 0 1 0 0
-  M  V30 BEGIN ATOM
-  M  V30 1 H 0 0 0 0
-  M  V30 END ATOM
-  M  V30 BEGIN BOND
-  M  V30 END BOND
-  M  V30 BEGIN SGROUP
-  M  V30 1 SUP 0 LABEL=a0 ATOMS=(1 1)
-  M  V30 END SGROUP
-  M  V30 END CTAB
-  M  END
-  """
