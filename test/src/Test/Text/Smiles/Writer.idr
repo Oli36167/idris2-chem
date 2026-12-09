@@ -34,7 +34,7 @@ import Text.Smiles.Writer
 --          Test data
 --------------------------------------------------------------------------------
 
-||| A short list of (smiles) strings, that is useful for testing and debugging
+||| Handselected SMILES strings, from problems occuring during development.
 smilesTests : List String
 smilesTests =
   [ "CC"
@@ -45,6 +45,7 @@ smilesTests =
   , "C12CC1C2"
   , "C12CC2C1"
   , "c1ccc(cc1)C(=O)O[C@@H]2C[NH+]3CCC2CC3"
+  , "C1=C(C=NC2=NN=C[C@H]21)Br"
   ]
 
 covering
@@ -60,10 +61,6 @@ loadZinc = do
 genGraph : Gen (Graph SmilesBond SmilesAtom)
 genGraph = lgraph (linear 1 50) (linear 0 80) bond atom
 
---------------------------------------------------------------------------------
---          Helpers
---------------------------------------------------------------------------------
-
 export
 smilesRoundtrip : String -> String
 smilesRoundtrip s =
@@ -71,36 +68,48 @@ smilesRoundtrip s =
     Left _        => "Parse error."
     Right (G _ g) => graphToSmiles g
 
-||| Convenience function for manual testing. Might delete later.
-smilesRoundtripIO : String -> IO ()
-smilesRoundtripIO = putStrLn . smilesRoundtrip
+--------------------------------------------------------------------------------
+--          Tests
+--------------------------------------------------------------------------------
 
-||| Checks if converting a SMILES string into a graph yields an equivalent
-||| graph as when converting to graph, then back to SMILES string
-||| and then back to graph again.
 covering
-sameGraphAfterRoundtrip : String -> ChemRes [SmilesParseErr] Bool
-sameGraphAfterRoundtrip s = do
-  G o1 g1 <- readSmiles s
-  G o2 g2 <- readSmiles (smilesRoundtrip s)
-  pure $ isJust (query (==) (==) g1 g2)
-                && (o1 == o2)
-                && (GU.size g1 == GU.size g2)
+roundtripGraphs : String -> ChemRes [SmilesParseErr] (SmilesGraph, SmilesGraph)
+roundtripGraphs s = do
+  original  <- readSmiles s
+  roundtrip <- readSmiles (smilesRoundtrip s)
+  pure (original, roundtrip)
 
--- Helpfull to to visualize a smiles graph
--- e.g. in the repl> :exec printSmilesIdxTree "CC(CO)C"
--- TODO replace with printTree from app/src/Prog/Trees.idr
-printTree' : Interpolation n => IGraph k e n -> Tree (Fin k) -> IO ()
-printTree' g = putStrLn . drawTree. map pretty
-  where
-    pretty : Fin k -> String
-    pretty x = "\{show x}: \{lab g x}"
+covering
+isSameGraph : SmilesGraph -> SmilesGraph -> Bool
+isSameGraph (G o1 g1) (G o2 g2) =
+  isJust (query (\(SB _ b1), (SB _ b2) => b1 == b2) (==) g1 g2)
+  && (o1 == o2)
+  && (GU.size g1 == GU.size g2)
 
-printSmilesIdxTree : String -> IO ()
-printSmilesIdxTree s =
-  case readSmiles' s of
-       Left e        => putStrLn "An error occured"
-       Right (G _ g) => traverse_ (printTree' g) $ dff' g
+covering
+testRoundtrip : (Nat, String) -> PropertyT ()
+testRoundtrip (n, s) =
+  case roundtripGraphs s of
+    Left err => do
+      footnote """
+               Line:             \{show n}
+               Failed to parse:  \{s}
+               """
+      failure
+
+    Right (original@(G _ g1), roundtrip@(G _ g2)) =>
+      if isSameGraph original roundtrip
+        then success
+        else do
+          footnote """
+                   Line:              \{show n}
+                   SMILES original:   \{s}
+                   Graph  original:   \{show g1}
+
+                   SMILES roundtrip:  \{smilesRoundtrip s}
+                   Graph  roundtrip:  \{show g2}
+                   """
+          failure
 
 --------------------------------------------------------------------------------
 --          Properties
@@ -108,21 +117,15 @@ printSmilesIdxTree s =
 
 covering
 testRoundtrips : List String -> Property
-testRoundtrips ls = property1 $
-  traverse_ (\(n, s) =>
-    case sameGraphAfterRoundtrip s of
-         Left _      => do
-           footnote "failed to read Smiles: {s}"
-           failure
-         Right True  => success
-         Right False => do
-           footnote """
-                    Line:      \{show n}
-                    SMILES:    \{s}
-                    Roundtrip: \{smilesRoundtrip s}
-                    """
-           failure
-             ) (zip [1..(length ls)] ls)
+testRoundtrips ls =
+  property1 $ traverse_ testRoundtrip (zip [1..(length ls)] ls)
+
+covering
+testRoundtripsGen : Property
+testRoundtripsGen = property $ do
+  G _ g <- forAll genGraph
+  testRoundtrip (0, (graphToSmiles g))
+
 
 covering
 testRoundtripsMini : Property
@@ -134,26 +137,6 @@ testRoundtripsZincIO : IO Property
 testRoundtripsZincIO = do
   zinc <- loadZinc
   pure (testRoundtrips zinc)
-
-covering
-testRoundtripsGen : Property
-testRoundtripsGen = property $ do
-  G _ g1 <- forAll genGraph
-  let s = graphToSmiles g1
-  case sameGraphAfterRoundtrip s of
-    Left _      => do
-                   footnote "failed to read Smiles: \{s}"
-                   failure
-    Right True  => success
-    Right False => do
-                   footnote """
-                            SMILES original:    \{s}
-                            Graph Original:  \{show g1}
-
-                            SMILES rountrip: \{smilesRoundtrip s}
-                            Graph roundtrip: \{show $ readSmiles' $ smilesRoundtrip s}
-                            """
-                   failure
 
 --------------------------------------------------------------------------------
 --          parityTests
@@ -219,4 +202,22 @@ propsIO = do
     , ("parityTest",         parityTestGen)
     ]
 
+--------------------------------------------------------------------------------
+--          printTree
+--------------------------------------------------------------------------------
+
+-- Helpfull to to visualize a smiles graph
+-- e.g. in the repl> :exec printSmilesIdxTree "CC(CO)C"
+-- TODO replace with printTree from app/src/Prog/Trees.idr
+printTree' : Interpolation n => IGraph k e n -> Tree (Fin k) -> IO ()
+printTree' g = putStrLn . drawTree. map pretty
+  where
+    pretty : Fin k -> String
+    pretty x = "\{show x}: \{lab g x}"
+
+printSmilesIdxTree : String -> IO ()
+printSmilesIdxTree s =
+  case readSmiles' s of
+       Left e        => putStrLn "An error occured"
+       Right (G _ g) => traverse_ (printTree' g) $ dff' g
 
