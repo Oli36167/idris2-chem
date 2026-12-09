@@ -45,7 +45,8 @@ smilesTests =
   , "C12CC1C2"
   , "C12CC2C1"
   , "c1ccc(cc1)C(=O)O[C@@H]2C[NH+]3CCC2CC3"
-  , "C1=C(C=NC2=NN=C[C@H]21)Br"
+  , "O1C2N[C@H]12"
+  , "O1C2N[C@@H]21" -- TODO currently failing
   ]
 
 covering
@@ -104,9 +105,9 @@ testRoundtrip (n, s) =
           footnote """
                    Line:              \{show n}
                    SMILES original:   \{s}
-                   Graph  original:   \{show g1}
-
                    SMILES roundtrip:  \{smilesRoundtrip s}
+
+                   Graph  original:   \{show g1}
                    Graph  roundtrip:  \{show g2}
                    """
           failure
